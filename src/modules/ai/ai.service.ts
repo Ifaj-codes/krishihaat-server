@@ -57,7 +57,7 @@ export async function askHarvestAssistant(question: string) {
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: `Buyer question: "${question.trim()}"
 
 Live Open Harvest Batches on KrishiHaat (JSON):
@@ -124,7 +124,7 @@ export async function generateBatchCopyAndPrice(input: {
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: `Crop: ${crop.name} (${crop.category}, season: ${crop.season})
 Origin District: ${input.district.trim()}
 Farmer Keywords/Notes: ${input.keywords?.trim() || 'Fresh direct farm harvest, chemical-free, careful crate packing'}
@@ -175,7 +175,7 @@ export async function getCropStorageAndRecipes(batchId: string) {
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       contents: `Produce: ${batch.cropName} (${batch.category}) from ${batch.district}
 Batch title: ${batch.title}
 
