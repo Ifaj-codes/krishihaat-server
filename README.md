@@ -2,6 +2,10 @@
 
 Modular Express.js + TypeScript + Mongoose backend powering **KrishiHaat**, a Farm-to-Home Harvest Pre-Order Platform.
 
+- **Live Server URL:** https://krishihaat-server-six.vercel.app
+- **Live Client URL:** https://krishihaat-client-liard.vercel.app
+- **Client Repository:** https://github.com/Ifaj-codes/krishihaat-client
+
 ## Architecture (Feature-Based Modules)
 
 - `src/modules/user` — User Mongoose model (`users` collection shared with BetterAuth), profile endpoints, admin user & verification controls.
