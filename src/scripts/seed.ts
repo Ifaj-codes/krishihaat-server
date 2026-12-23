@@ -109,7 +109,7 @@ const SEED_CROPS = [
     name: 'Sundarbans Raw Honey',
     category: 'Honey & Dairy' as const,
     image:
-      'https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=900&q=80',
+      'https://plus.unsplash.com/premium_photo-1664273586932-ab870d61f7e9?auto=format&fit=crop&w=900&q=80',
     season: 'March to May',
     description:
       'Unfiltered Khalisha flower honey harvested by licensed Mowals along the Sundarbans mangrove creeks.',
@@ -129,7 +129,7 @@ const SEED_CROPS = [
     name: 'Haor Boal & Rui Fish',
     category: 'Fish' as const,
     image:
-      'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?auto=format&fit=crop&w=900&q=80',
+      'https://plus.unsplash.com/premium_photo-1675727575394-f0e0af0d4f96?auto=format&fit=crop&w=900&q=80',
     season: 'November to February',
     description:
       'Wild-caught freshwater river and haor fish iced immediately at landing ghats in Sunamganj.',
@@ -295,7 +295,7 @@ async function seed() {
         description:
           'Pure unheated Khalisha blossom honey collected by certified Shyamnagar Mowal groups and bottled in food-grade glass.',
         image:
-          'https://images.unsplash.com/photo-1587049352846-4a222e784d38?auto=format&fit=crop&w=900&q=80',
+          'https://plus.unsplash.com/premium_photo-1664273586932-ab870d61f7e9?auto=format&fit=crop&w=900&q=80',
         district: 'Satkhira',
         harvestDate: daysFromNow(12),
         totalKg: 400,
@@ -329,7 +329,7 @@ async function seed() {
         description:
           'Freshly caught Tanguar Haor Rui fish packed in insulated ice boxes within 2 hours of landing for zero-ammonia freshness.',
         image:
-          'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?auto=format&fit=crop&w=900&q=80',
+          'https://plus.unsplash.com/premium_photo-1675727575394-f0e0af0d4f96?auto=format&fit=crop&w=900&q=80',
         district: 'Sunamganj',
         harvestDate: daysFromNow(5),
         totalKg: 600,
