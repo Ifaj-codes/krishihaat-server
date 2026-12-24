@@ -2,8 +2,13 @@ import type { Request, Response } from 'express';
 import * as aiService from './ai.service.js';
 
 export async function harvestAssistant(req: Request, res: Response) {
-  const { question } = req.body as { question: string };
-  const result = await aiService.askHarvestAssistant(question);
+  const { question, message, history } = req.body as {
+    question?: string;
+    message?: string;
+    history?: unknown;
+  };
+  const promptText = typeof question === 'string' ? question : message || '';
+  const result = await aiService.askHarvestAssistant(promptText, history, req.dbUser);
   res.json({ success: true, ...result });
 }
 

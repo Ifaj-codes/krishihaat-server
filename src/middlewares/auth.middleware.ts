@@ -53,6 +53,45 @@ export function verifyToken(req: Request, _res: Response, next: NextFunction) {
   }
 }
 
+export async function optionalVerifyToken(req: Request, _res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) {
+    next();
+    return;
+  }
+
+  if (!authHeader.startsWith('Bearer ')) {
+    next(new AppError(401, 'Unauthorized: Invalid authorization header format.'));
+    return;
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!token) {
+    next();
+    return;
+  }
+
+  try {
+    const decoded = jwt.verify(token, env.jwtSecret) as AuthTokenPayload;
+    if (!decoded?.email) {
+      next(new AppError(401, 'Unauthorized: Invalid token payload.'));
+      return;
+    }
+    req.user = {
+      email: decoded.email.toLowerCase(),
+      id: decoded.id,
+      role: decoded.role,
+    };
+    const dbUser = await UserModel.findOne({ email: req.user.email });
+    if (dbUser) {
+      req.dbUser = dbUser;
+    }
+    next();
+  } catch {
+    next(new AppError(401, 'Unauthorized: Invalid or expired token.'));
+  }
+}
+
 async function resolveUserAndCheckRole(
   req: Request,
   expectedRoles: UserRole[]
