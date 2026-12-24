@@ -26,6 +26,10 @@ export async function createOrderAndInitPayment(input: CreateOrderInput, buyer: 
     );
   }
 
+  if (!mongoose.isValidObjectId(batchId)) {
+    throw new AppError(400, 'Invalid harvest batch identifier.');
+  }
+
   if (!Number.isInteger(quantityKg) || quantityKg <= 0) {
     throw new AppError(400, 'Order quantity must be a whole number of kg.');
   }
@@ -111,17 +115,26 @@ export async function createOrderAndInitPayment(input: CreateOrderInput, buyer: 
     ship_country: 'Bangladesh',
   });
 
-  const sslResponse = await fetch(`${sslBaseUrl}/gwprocess/v4/api.php`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: payload.toString(),
-  });
+  let sslResponse: globalThis.Response;
+  let sslData: { status?: string; GatewayPageURL?: string; failedreason?: string };
 
-  const sslData = (await sslResponse.json()) as {
-    status?: string;
-    GatewayPageURL?: string;
-    failedreason?: string;
-  };
+  try {
+    sslResponse = await fetch(`${sslBaseUrl}/gwprocess/v4/api.php`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: payload.toString(),
+      signal: AbortSignal.timeout(15000),
+    });
+    sslData = (await sslResponse.json()) as {
+      status?: string;
+      GatewayPageURL?: string;
+      failedreason?: string;
+    };
+  } catch {
+    order.status = 'failed';
+    await order.save();
+    throw new AppError(502, 'Could not reach SSLCommerz payment gateway. Please try again.');
+  }
 
   if (!sslResponse.ok || sslData.status !== 'SUCCESS' || !sslData.GatewayPageURL) {
     order.status = 'failed';
@@ -164,6 +177,10 @@ export async function addOrderReview(
   rating: number,
   reviewText: string
 ) {
+  if (!mongoose.isValidObjectId(orderId)) {
+    throw new AppError(400, 'Invalid order identifier.');
+  }
+
   const numRating = Number(rating);
   if (!Number.isFinite(numRating) || numRating < 1 || numRating > 5) {
     throw new AppError(400, 'Rating must be between 1 and 5.');

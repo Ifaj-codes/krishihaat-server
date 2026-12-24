@@ -30,7 +30,7 @@ async function validateWithSSLCommerz(valId: string): Promise<SSLCommerzValidati
     env.sslcommerzStorePasswd
   )}&format=json`;
 
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!response.ok) {
     throw new Error('Failed to reach SSLCommerz validation server.');
   }
@@ -69,55 +69,96 @@ export async function handlePaymentSuccess(payload: SSLCommerzCallbackPayload): 
   const tranMatches = validation.tran_id === order.tranId;
 
   if (!validStatus || !amountMatches || !tranMatches) {
-    order.status = 'failed';
-    await order.save();
-    await PaymentModel.create({
-      orderId: order._id,
-      batchId: order.batchId,
-      tranId: order.tranId,
-      valId,
-      amount: order.totalAmount,
-      currency: 'BDT',
-      status: 'FAILED',
-      cardType: validation.card_type || payload.card_type || '',
-      buyerEmail: order.buyerEmail,
-      operatorEmail: order.operatorEmail,
-      cropName: order.cropName,
-    });
+    const failedOrder = await OrderModel.findOneAndUpdate(
+      { _id: order._id, status: 'pending', paymentStatus: 'unpaid' },
+      { $set: { status: 'failed' } },
+      { returnDocument: 'after' }
+    );
+    if (failedOrder) {
+      const existingFailed = await PaymentModel.exists({ tranId: order.tranId, status: 'FAILED' });
+      if (!existingFailed) {
+        await PaymentModel.create({
+          orderId: order._id,
+          batchId: order.batchId,
+          tranId: order.tranId,
+          valId,
+          amount: order.totalAmount,
+          currency: 'BDT',
+          status: 'FAILED',
+          cardType: validation.card_type || payload.card_type || '',
+          buyerEmail: order.buyerEmail,
+          operatorEmail: order.operatorEmail,
+          cropName: order.cropName,
+        });
+      }
+    }
     return `${env.clientUrl}/payment/fail?tranId=${encodeURIComponent(tranId)}&reason=validation_failed`;
   }
 
-  await PaymentModel.create({
-    orderId: order._id,
-    batchId: order.batchId,
-    tranId: order.tranId,
-    valId: validation.val_id || valId,
-    amount: order.totalAmount,
-    currency: 'BDT',
-    status: 'VALID',
-    cardType: validation.card_type || payload.card_type || 'SSLCommerz',
-    buyerEmail: order.buyerEmail,
-    operatorEmail: order.operatorEmail,
-    cropName: order.cropName,
-  });
+  // Atomically claim the pending/unpaid order so concurrent callbacks (success + IPN) cannot double-process
+  const claimedOrder = await OrderModel.findOneAndUpdate(
+    { _id: order._id, status: 'pending', paymentStatus: 'unpaid' },
+    { $set: { paymentStatus: 'paid' } },
+    { returnDocument: 'after' }
+  );
+
+  if (!claimedOrder) {
+    const latest = await OrderModel.findById(order._id).lean();
+    const outcome = latest?.paymentStatus === 'refund_pending' ? 'refund_pending' : 'confirmed';
+    return `${env.clientUrl}/payment/success?tranId=${encodeURIComponent(tranId)}&outcome=${outcome}`;
+  }
+
+  try {
+    await PaymentModel.create({
+      orderId: claimedOrder._id,
+      batchId: claimedOrder.batchId,
+      tranId: claimedOrder.tranId,
+      valId: validation.val_id || valId,
+      amount: claimedOrder.totalAmount,
+      currency: 'BDT',
+      status: 'VALID',
+      cardType: validation.card_type || payload.card_type || 'SSLCommerz',
+      buyerEmail: claimedOrder.buyerEmail,
+      operatorEmail: claimedOrder.operatorEmail,
+      cropName: claimedOrder.cropName,
+    });
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && (err as { code?: number }).code === 11000) {
+      const latest = await OrderModel.findById(claimedOrder._id).lean();
+      const outcome = latest?.paymentStatus === 'refund_pending' ? 'refund_pending' : 'confirmed';
+      return `${env.clientUrl}/payment/success?tranId=${encodeURIComponent(tranId)}&outcome=${outcome}`;
+    }
+    // Roll back provisional claim if unexpected DB error before stock decrement
+    await OrderModel.updateOne(
+      { _id: claimedOrder._id, status: 'pending' },
+      { $set: { paymentStatus: 'unpaid' } }
+    );
+    throw err;
+  }
 
   // Challenge 4: Atomic conditional decrement prevents overselling
   const updatedBatch = await BatchModel.findOneAndUpdate(
-    { _id: order.batchId, status: 'open', availableKg: { $gte: order.quantityKg } },
-    { $inc: { availableKg: -order.quantityKg } },
-    { new: true }
+    {
+      _id: claimedOrder.batchId,
+      status: 'open',
+      availableKg: { $gte: claimedOrder.quantityKg },
+    },
+    { $inc: { availableKg: -claimedOrder.quantityKg } },
+    { returnDocument: 'after' }
   );
 
   if (!updatedBatch) {
-    order.status = 'cancelled';
-    order.paymentStatus = 'refund_pending';
-    await order.save();
+    await OrderModel.updateOne(
+      { _id: claimedOrder._id },
+      { $set: { status: 'cancelled', paymentStatus: 'refund_pending' } }
+    );
     return `${env.clientUrl}/payment/success?tranId=${encodeURIComponent(tranId)}&outcome=refund_pending`;
   }
 
-  order.status = 'confirmed';
-  order.paymentStatus = 'paid';
-  await order.save();
+  await OrderModel.updateOne(
+    { _id: claimedOrder._id },
+    { $set: { status: 'confirmed', paymentStatus: 'paid' } }
+  );
   return `${env.clientUrl}/payment/success?tranId=${encodeURIComponent(tranId)}&outcome=confirmed`;
 }
 
@@ -129,11 +170,13 @@ export async function handlePaymentFailOrCancel(
   const targetPath = kind === 'FAILED' ? '/payment/fail' : '/payment/cancel';
 
   if (tranId) {
-    const order = await OrderModel.findOne({ tranId });
-    if (order && order.status === 'pending') {
-      order.status = 'failed';
-      await order.save();
+    const order = await OrderModel.findOneAndUpdate(
+      { tranId, status: 'pending', paymentStatus: 'unpaid' },
+      { $set: { status: 'failed' } },
+      { returnDocument: 'after' }
+    );
 
+    if (order) {
       const existing = await PaymentModel.exists({ tranId, status: kind });
       if (!existing) {
         await PaymentModel.create({

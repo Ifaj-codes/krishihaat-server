@@ -36,6 +36,10 @@ export async function paymentIpn(req: Request, res: Response) {
   const payload = extractPayload(req);
   if (payload.status === 'VALID' || payload.status === 'VALIDATED') {
     await paymentService.handlePaymentSuccess(payload);
+  } else if (payload.status === 'FAILED') {
+    await paymentService.handlePaymentFailOrCancel(payload, 'FAILED');
+  } else if (payload.status === 'CANCELLED') {
+    await paymentService.handlePaymentFailOrCancel(payload, 'CANCELLED');
   }
   res.status(200).json({ received: true });
 }

@@ -40,6 +40,10 @@ const paymentSchema = new Schema<IPayment>(
 
 paymentSchema.index({ buyerEmail: 1, createdAt: -1 });
 paymentSchema.index({ tranId: 1 });
+paymentSchema.index(
+  { tranId: 1, status: 1 },
+  { unique: true, partialFilterExpression: { status: 'VALID' } }
+);
 
 export const PaymentModel =
   mongoose.models.Payment || mongoose.model<IPayment>('Payment', paymentSchema);
