@@ -27,19 +27,42 @@ async function generateWithTimeout(
   ai: GoogleGenAI,
   params: Parameters<GoogleGenAI['models']['generateContent']>[0]
 ) {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      ai.models.generateContent(params),
-      new Promise<never>((_resolve, reject) => {
-        timeoutId = setTimeout(() => {
-          reject(new AppError(504, 'KrishiHaat AI timed out while generating a response. Please try again.'));
-        }, AI_TIMEOUT_MS);
-      }),
-    ]);
-  } finally {
-    if (timeoutId) clearTimeout(timeoutId);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        ai.models.generateContent(params),
+        new Promise<never>((_resolve, reject) => {
+          timeoutId = setTimeout(() => {
+            reject(
+              new AppError(
+                504,
+                'KrishiHaat AI timed out while generating a response. Please try again.'
+              )
+            );
+          }, AI_TIMEOUT_MS);
+        }),
+      ]);
+    } catch (err) {
+      if (err instanceof AppError) throw err;
+      const msg = err instanceof Error ? err.message : '';
+      const isTransient =
+        msg.includes('429') ||
+        msg.includes('503') ||
+        msg.includes('500') ||
+        msg.toLowerCase().includes('unavailable') ||
+        msg.toLowerCase().includes('quota') ||
+        msg.toLowerCase().includes('rate');
+      if (attempt === 0 && isTransient) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      throw err;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
   }
+  throw new AppError(502, 'KrishiHaat AI could not generate a response right now.');
 }
 
 function handleGeminiError(err: unknown): never {
@@ -184,7 +207,7 @@ Respond strictly as valid JSON with this exact schema:
 
 CORE RULES:
 1. MULTILINGUAL & TYPO TOLERANT: Understand Bangla (বাংলা), Banglish (e.g., "Tomato er dam koto?", "5 kg nile koto porbe?", "Kon batch e tomato available?", "Agertar price ta abar bolo"), English, informal phrasing, and common spelling mistakes ("tometo", "aam", "lichu", "modhu", "chal", "alu", "gur", "mach"). Reply naturally in the same language/script style the user used (if Bangla script -> Bangla; if Banglish -> clear Banglish/English; if English -> clear English).
-2. ZERO HALLUCINATION: Use ONLY the LIVE DATABASE CONTEXT provided. Never invent crops, batches, prices, quantities, discounts, delivery charges, or order statuses. If a crop is NOT in Active Master Crops or Open Harvest Batches (or is soldOut: true), honestly state it is currently unavailable or sold out and mention the closest available produce if helpful.
+2. ZERO HALLUCINATION & EXACT NUMBERS: Use ONLY the LIVE DATABASE CONTEXT provided. Copy every number (pricePerKg, availableKg, minOrderKg, deliveryCharge, order quantities, totalAmount) verbatim — never approximate or alter digits (e.g., 780 must be 780 / ৭৮০). If an open batch has availableKg > 0 (soldOut: false), it IS currently available for pre-order regardless of the crop's general season string. If a crop is NOT in Active Master Crops or Open Harvest Batches (or is soldOut: true), honestly state it is currently unavailable or sold out and set recommendedBatchIds to [] unless the user asks for alternatives.
 3. EXACT QUANTITY & PRICE MATH:
    - Formula: subtotal = quantityKg × pricePerKg; totalWithDelivery = subtotal + deliveryCharge (BDT / ৳).
    - Always state BOTH the produce cost (quantityKg × pricePerKg) AND note the batch's actual deliveryCharge (e.g., "delivery charge ৳100 extra, total ৳..."). Never invent free delivery or discounts.
