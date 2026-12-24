@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { env } from '../config/env.js';
 import { AppError } from '../utils/apiError.js';
 
 export function notFoundHandler(req: Request, res: Response) {
@@ -44,6 +45,10 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   console.error('Unhandled server error:', err);
   res.status(500).json({
     success: false,
-    message: err instanceof Error ? err.message : 'Internal server error',
+    message: env.isProduction
+      ? 'Internal server error'
+      : err instanceof Error
+      ? err.message
+      : 'Internal server error',
   });
 }

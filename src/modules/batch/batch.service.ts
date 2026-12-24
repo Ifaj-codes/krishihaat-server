@@ -1,8 +1,9 @@
+import mongoose from 'mongoose';
 import { AppError } from '../../utils/apiError.js';
 import { CropModel } from '../crop/crop.model.js';
 import { OrderModel } from '../order/order.model.js';
 import type { IUser } from '../user/user.model.js';
-import { BatchModel, type BatchStatus } from './batch.model.js';
+import { BATCH_STATUSES, BatchModel, type BatchStatus } from './batch.model.js';
 
 interface BatchListParams {
   search?: string;
@@ -32,10 +33,19 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function isSafeHttpUrl(url: string): boolean {
+  return /^https?:\/\/.+/i.test(url.trim());
+}
+
+const VALID_SORTS = ['newest', 'price-asc', 'price-desc', 'harvest-asc'] as const;
+
 export async function listBatches(params: BatchListParams) {
   const query: Record<string, unknown> = {};
 
   if (params.status && params.status !== 'all') {
+    if (!BATCH_STATUSES.includes(params.status as BatchStatus)) {
+      throw new AppError(400, 'Invalid batch status filter.');
+    }
     query.status = params.status;
   } else if (!params.status) {
     query.status = 'open';
@@ -58,6 +68,10 @@ export async function listBatches(params: BatchListParams) {
     query.district = new RegExp(`^${escapeRegex(params.district.trim())}$`, 'i');
   }
 
+  if (params.sort && !VALID_SORTS.includes(params.sort as (typeof VALID_SORTS)[number])) {
+    throw new AppError(400, 'Invalid sort parameter.');
+  }
+
   let sortBy: Record<string, 1 | -1> = { createdAt: -1 };
   if (params.sort === 'price-asc') {
     sortBy = { pricePerKg: 1, createdAt: -1 };
@@ -67,8 +81,8 @@ export async function listBatches(params: BatchListParams) {
     sortBy = { harvestDate: 1, createdAt: -1 };
   }
 
-  const page = Math.max(1, Number(params.page) || 1);
-  const limit = Math.min(50, Math.max(1, Number(params.limit) || 9));
+  const page = Math.max(1, Math.floor(Number(params.page)) || 1);
+  const limit = Math.min(50, Math.max(1, Math.floor(Number(params.limit)) || 9));
 
   const [batches, total] = await Promise.all([
     BatchModel.find(query)
@@ -88,6 +102,9 @@ export async function listBatches(params: BatchListParams) {
 }
 
 export async function getBatchById(id: string) {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError(404, 'Harvest batch not found.');
+  }
   const batch = await BatchModel.findById(id).lean();
   if (!batch) {
     throw new AppError(404, 'Harvest batch not found.');
@@ -112,6 +129,9 @@ export async function listMyBatches(operatorEmail: string) {
 }
 
 export async function createBatch(input: BatchCreateInput, operator: IUser) {
+  if (!mongoose.isValidObjectId(input.cropId)) {
+    throw new AppError(400, 'Invalid crop identifier.');
+  }
   const crop = await CropModel.findById(input.cropId);
   if (!crop) {
     throw new AppError(404, 'Selected crop does not exist.');
@@ -146,6 +166,9 @@ export async function createBatch(input: BatchCreateInput, operator: IUser) {
   if (!input.title?.trim() || !input.description?.trim() || !input.image?.trim() || !input.district?.trim()) {
     throw new AppError(400, 'Title, description, image, and district are required.');
   }
+  if (!isSafeHttpUrl(input.image)) {
+    throw new AppError(400, 'Batch image must be a valid http or https URL.');
+  }
 
   return BatchModel.create({
     cropId: crop._id,
@@ -173,6 +196,9 @@ export async function updateBatch(
   input: Partial<BatchCreateInput>,
   operatorEmail: string
 ) {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError(400, 'Invalid batch identifier.');
+  }
   const batch = await BatchModel.findById(id);
   if (!batch) {
     throw new AppError(404, 'Harvest batch not found.');
@@ -190,7 +216,12 @@ export async function updateBatch(
   if (typeof input.description === 'string' && input.description.trim()) {
     batch.description = input.description.trim();
   }
-  if (typeof input.image === 'string' && input.image.trim()) batch.image = input.image.trim();
+  if (typeof input.image === 'string' && input.image.trim()) {
+    if (!isSafeHttpUrl(input.image)) {
+      throw new AppError(400, 'Batch image must be a valid http or https URL.');
+    }
+    batch.image = input.image.trim();
+  }
   if (typeof input.district === 'string' && input.district.trim()) {
     batch.district = input.district.trim();
   }
@@ -235,6 +266,9 @@ export async function updateBatch(
 }
 
 export async function deleteBatch(id: string, operatorEmail: string) {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError(400, 'Invalid batch identifier.');
+  }
   const batch = await BatchModel.findById(id);
   if (!batch) {
     throw new AppError(404, 'Harvest batch not found.');
@@ -263,6 +297,9 @@ export async function updateBatchStatus(
   nextStatus: BatchStatus,
   operatorEmail: string
 ) {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError(400, 'Invalid batch identifier.');
+  }
   const batch = await BatchModel.findById(id);
   if (!batch) {
     throw new AppError(404, 'Harvest batch not found.');
@@ -307,6 +344,9 @@ export async function updateBatchStatus(
 }
 
 export async function getBatchOrdersForOperator(id: string, operatorEmail: string) {
+  if (!mongoose.isValidObjectId(id)) {
+    throw new AppError(400, 'Invalid batch identifier.');
+  }
   const batch = await BatchModel.findById(id).lean();
   if (!batch) {
     throw new AppError(404, 'Harvest batch not found.');

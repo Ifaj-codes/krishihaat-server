@@ -222,7 +222,7 @@ async function seed() {
     await CropModel.findOneAndUpdate(
       { name: crop.name },
       { $setOnInsert: crop },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
   }
 
